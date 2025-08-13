@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crypto RSI Monitor — Pro Table View</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --card: #121923;
+      --text: #d5dde7;
+      --muted: #7e8aa0;
+      --baby-pink: #ffb6c1; /* 70-75 */
+      --bright-red: #ff1a1a; /* 75-90 */
+      --blue: #1e90ff;      /* <30 */
+      --ok: #a0b3c6;        /* everything else */
+      --accent: #6aa7ff;
+      --green: #28c76f;
+      --red: #ff4d4f;
+      --yellow: #ffd166;
+      --border: #1f2a3b;
+      --shade: rgba(255,255,255,0.03);
+    }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 800px at 20% -10%, #132032 0%, #0b0f14 40%, #0b0f14 100%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+      -webkit-font-smoothing: antialiased;
+      display: grid;
+      place-items: start center;
+      padding: 24px;
+      gap: 20px;
+    }
+    header {
+      width: min(1200px, 96vw);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .title {
+      font-size: clamp(20px, 4vw, 28px);
+      font-weight: 800;
+      letter-spacing: 0.2px;
+    }
+    .subtitle { color: var(--muted); font-size: 14px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; }
+    .pill {
+      background: #0f1723;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+    }
+    .okdot::before { content: "• "; color: var(--green); }
+    .errdot::before { content: "• "; color: var(--red); }
+
+    main { width: min(1200px, 96vw); display: grid; gap: 16px; }
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.0));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+    }
+
+    /* Table styling with the original app vibe */
+    table { width: 100%; border-collapse: separate; border-spacing: 0 8px; }
+    thead th {
+      text-align: left;
+      font-size: 12px;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+    tbody tr { background: transparent; }
+    tbody td { padding: 16px 12px; border-top: 1px dashed #172133; border-bottom: 1px dashed #172133; }
+    tbody tr:hover { background: var(--shade); }
+    .row-accent { background: rgba(255,255,255,0.02); box-shadow: inset 0 0 0 9999px rgba(255,255,255,0.02); }
+    .sym { font-weight: 800; letter-spacing: 0.3px; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    /* RSI Number Styling per your spec */
+    .rsi { font-weight: 700; font-size: 20px; }
+    .baby-pink { color: var(--baby-pink); }
+    .bright-red { color: var(--bright-red); }
+    .blue { color: var(--blue); }
+    .ok { color: var(--ok); }
+
+    /* Flashing effect for thresholds */
+    @keyframes flash {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.8); }
+    }
+    .flash { animation: flash 1.2s ease-in-out infinite; }
+
+    /* Price flash on change */
+    @keyframes pricePulse {
+      0% { background: transparent; }
+      50% { background: rgba(255, 209, 102, 0.25); }
+      100% { background: transparent; }
+    }
+    .price-flash { animation: pricePulse 700ms ease-in-out 1; }
+
+    .chg-pos { color: var(--green); font-weight: 700; }
+    .chg-neg { color: var(--red); font-weight: 700; }
+
+    .caps { text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); font-size: 11px; }
+    footer { width: min(1200px, 96vw); color: var(--muted); font-size: 12px; }
+    a { color: #9ec5ff; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="title">Crypto RSI Monitor</div>
+      <div class="subtitle">Ultra-fast prices via WebSocket + 60s RSI/Stats. Global cap + unified table for crypto, gold ⭐, silver ⚪, and SPX.</div>
+    </div>
+    <div class="controls">
+      <span class="pill" id="globalCap">Global M.Cap: —</span>
+      <span class="pill" id="visitors">Visitors: —</span>
+      <span class="pill" id="priceStatus">Price <span class="okdot">live</span> • <span id="priceTimer">—</span></span>
+      <span class="pill" id="statsStatus">Stats <span class="okdot">live</span> • <span id="statsTimer">—</span></span>
+      <span class="pill" id="rsiStatus">RSI <span class="okdot">live</span> • <span id="rsiTimer">—</span></span>
+      <span class="pill" id="lastUpdated">Last refresh: —</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th class="num">Price (USD)</th>
+            <th class="num">24h Volume</th>
+            <th class="num">24h Change</th>
+            <th class="num">Market Cap</th>
+            <th class="num">RSI (4H)</th>
+            <th class="num">RSI (1D)</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="caps" style="margin-top:8px">RSI colors: <span class="baby-pink">70–75</span> → baby pink, <span class="bright-red">75–90</span> → bright red, <span class="blue">&lt;30</span> → blue. Values are <strong>bold 20px</strong>.</div>
+      <div class="caps">Sources: Binance (WS prices & 24h stats, klines for RSI); CoinGecko (market caps, global cap). Metals & SPX shown with placeholders unless public CORS sources are added.</div>
+    </section>
+  </main>
+
+  <footer>
+    <p class="caps">Single-file app — open locally or host on GitHub Pages / Netlify / Vercel.</p>
+  </footer>
+
+  <script>
+    // ====== Config ======
+    const ASSETS = [
+      // Special aggregate row (TOTAL MCAP)
+      { key: 'TOTAL', label: 'TOTAL CRYPTO MCAP', type: 'total' },
+
+      // Cryptos (Binance-supported for WS/RSI when pair provided)
+      { key: 'BTC', label: 'BTC/USDT', binance: 'BTCUSDT', cgId: 'bitcoin' },
+      { key: 'ETH', label: 'ETH/USDT', binance: 'ETHUSDT', cgId: 'ethereum' },
+      { key: 'BNB', label: 'BNB/USDT', binance: 'BNBUSDT', cgId: 'binancecoin' },
+      { key: 'XRP', label: 'XRP/USDT', binance: 'XRPUSDT', cgId: 'ripple' },
+      { key: 'DOGE', label: 'DOGE/USDT', binance: 'DOGEUSDT', cgId: 'dogecoin' },
+      { key: 'SOL', label: 'SOL/USDT', binance: 'SOLUSDT', cgId: 'solana' },
+      { key: 'SUI', label: 'SUI/USDT', binance: 'SUIUSDT', cgId: 'sui' },
+      { key: 'PEPE', label: 'PEPE/USDT', binance: 'PEPEUSDT', cgId: 'pepe' },
+      { key: 'TAO', label: 'TAO/USDT', binance: 'TAOUSDT', cgId: 'bittensor' }, // RSI via Binance if listed
+      { key: 'BONK', label: 'BONK/USDT', binance: 'BONKUSDT', cgId: 'bonk' },
+      { key: 'PUMP', label: 'PUMP', binance: null, cgId: 'pump' }, // fallback to CG only if exists
+      { key: 'BRETT', label: 'BRETT', binance: null, cgId: 'brett' }, // fallback to CG only if exists
+
+      // Metals & Index — placeholders (no open, CORS-friendly free source by default)
+      { key: 'XAU', label: '⭐ GOLD', type: 'metal' },
+      { key: 'XAG', label: '⚪ SILVER', type: 'metal' },
+      { key: 'SPX', label: 'S&P 500 (SPX)', type: 'index' },
+    ];
+
+    const PRICE_REFRESH_MS = 5000;   // REST fallback cadence
+    const STATS_REFRESH_MS = 60000;  // 24h change & volume, market caps
+    const RSI_REFRESH_MS = 60000;    // RSI from klines
+    const RSI_LENGTH = 14;
+    const KLINE_LIMIT = 300;
+
+    // ====== DOM ======
+    const rowsEl = document.getElementById('rows');
+    const globalCapEl = document.getElementById('globalCap');
+    const visitorsEl = document.getElementById('visitors');
+    const lastUpdatedEl = document.getElementById('lastUpdated');
+    const priceTimerEl = document.getElementById('priceTimer');
+    const statsTimerEl = document.getElementById('statsTimer');
+    const rsiTimerEl = document.getElementById('rsiTimer');
+    const priceStatusEl = document.getElementById('priceStatus');
+    const statsStatusEl = document.getElementById('statsStatus');
+    const rsiStatusEl = document.getElementById('rsiStatus');
+
+    // ====== State ======
+    const state = {
+      lastPrices: {},
+      nextPriceTick: 0,
+      nextStatsTick: 0,
+      nextRSITick: 0,
+      ws: null,
+      wsConnected: false,
+    };
+
+    // Build table rows
+    function buildUI() {
+      rowsEl.innerHTML = '';
+      for (const a of ASSETS) {
+        const tr = document.createElement('tr');
+        if (a.key === 'TOTAL') tr.classList.add('row-accent');
+        tr.innerHTML = `
+          <td class="sym">${a.label}</td>
+          <td class="num" id="price-${a.key}">—</td>
+          <td class="num" id="vol-${a.key}">—</td>
+          <td class="num" id="chg-${a.key}">—</td>
+          <td class="num" id="mcap-${a.key}">—</td>
+          <td class="num rsi ok" id="rsi4h-${a.key}">—</td>
+          <td class="num rsi ok" id="rsi1d-${a.key}">—</td>
+        `;
+        rowsEl.appendChild(tr);
+        // TOTAL / Metals / Index: blank cells for price/RSI
+        if (a.key === 'TOTAL' || a.type === 'metal' || a.type === 'index') {
+          document.getElementById(`price-${a.key}`).textContent = '—';
+          document.getElementById(`rsi4h-${a.key}`).textContent = '—';
+          document.getElementById(`rsi1d-${a.key}`).textContent = '—';
+        }
+      }
+    }
+
+    // ====== Helpers ======
+    const nf2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const nfi0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+    function setLastUpdated(tag) {
+      lastUpdatedEl.textContent = `Last refresh: ${new Date().toLocaleString()} (${tag})`;
+    }
+
+    function classifyRSI(val) {
+      if (val == null || Number.isNaN(val)) return { cls: 'ok', label: '' };
+      if (val >= 70 && val <= 75) return { cls: 'baby-pink flash', label: '70–75' };
+      if (val > 75 && val <= 90) return { cls: 'bright-red flash', label: '75–90' };
+      if (val < 30) return { cls: 'blue flash', label: '<30' };
+      return { cls: 'ok', label: '' };
+    }
+
+    function priceFlash(cell) {
+      cell.classList.remove('price-flash');
+      void cell.offsetWidth; // restart anim
+      cell.classList.add('price-flash');
+    }
+
+    // Wilder's RSI(14) with RMA
+    function computeRSI(closes, length = RSI_LENGTH) {
+      if (!closes || closes.length < length + 1) return null;
+      const deltas = [];
+      for (let i = 1; i < closes.length; i++) deltas.push(closes[i] - closes[i - 1]);
+      const gains = deltas.map(x => (x > 0 ? x : 0));
+      const losses = deltas.map(x => (x < 0 ? -x : 0));
+      let avgGain = gains.slice(0, length).reduce((a, b) => a + b, 0) / length;
+      let avgLoss = losses.slice(0, length).reduce((a, b) => a + b, 0) / length;
+      for (let i = length; i < gains.length; i++) {
+        avgGain = (avgGain * (length - 1) + gains[i]) / length;
+        avgLoss = (avgLoss * (length - 1) + losses[i]) / length;
+      }
+      if (avgLoss === 0) return 100;
+      const rs = avgGain / avgLoss;
+      return 100 - 100 / (1 + rs);
+    }
+
+    // ====== Fetchers ======
+    async function fetchGlobalCapRow() {
+      try {
+        const r = await fetch('https://api.coingecko.com/api/v3/global', { cache: 'no-store' });
+        const j = await r.json();
+        const cap = j?.data?.total_market_cap?.usd;
+        const vol = j?.data?.total_volume?.usd;
+        const chg = j?.data?.market_cap_change_percentage_24h_usd;
+        if (cap) {
+          globalCapEl.textContent = `Global M.Cap: $${nfi0.format(cap)}`;
+          document.getElementById('mcap-TOTAL').textContent = `$${nfi0.format(cap)}`;
+        }
+        if (vol) document.getElementById('vol-TOTAL').textContent = `$${nfi0.format(vol)}`;
+        if (typeof chg === 'number') {
+          const chgCell = document.getElementById('chg-TOTAL');
+          chgCell.textContent = `${chg.toFixed(2)}%`;
+          chgCell.className = 'num ' + (chg >= 0 ? 'chg-pos' : 'chg-neg');
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    async function fetchMarketCapsAndStatsCG() {
+      // Batch request to CoinGecko for data not from Binance (mcap, price fallback, change, volume)
+      const ids = ASSETS.map(a => a.cgId).filter(Boolean);
+      if (!ids.length) return;
+      try {
+        const r = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids.join(',')}&per_page=${ids.length}&page=1`, { cache: 'no-store' });
+        const arr = await r.json();
+        const map = Object.fromEntries(arr.map(o => [o.id, o]));
+        for (const a of ASSETS) {
+          if (!a.cgId) continue;
+          const info = map[a.cgId];
+          if (!info) continue;
+          const priceCell = document.getElementById(`price-${a.key}`);
+          const volCell = document.getElementById(`vol-${a.key}`);
+          const chgCell = document.getElementById(`chg-${a.key}`);
+          const mcapCell = document.getElementById(`mcap-${a.key}`);
+          if (typeof info.current_price === 'number' && !a.binance) {
+            priceCell.textContent = `$${nf2.format(info.current_price)}`;
+          }
+          if (typeof info.total_volume === 'number') volCell.textContent = `$${nfi0.format(info.total_volume)}`;
+          if (typeof info.price_change_percentage_24h === 'number') {
+            chgCell.textContent = `${info.price_change_percentage_24h.toFixed(2)}%`;
+            chgCell.className = 'num ' + (info.price_change_percentage_24h >= 0 ? 'chg-pos' : 'chg-neg');
+          }
+          if (typeof info.market_cap === 'number') mcapCell.textContent = `$${nfi0.format(info.market_cap)}`;
+        }
+        setLastUpdated('stats/CG');
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    async function fetch24hStatsAndVolumesBinance() {
+      try {
+        await Promise.all(ASSETS.filter(a => a.binance).map(async (a) => {
+          const r = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${a.binance}`, { cache: 'no-store' });
+          const j = await r.json();
+          const chg = parseFloat(j.priceChangePercent);
+          const vol = parseFloat(j.quoteVolume || j.volume);
+          const chgCell = document.getElementById(`chg-${a.key}`);
+          const volCell = document.getElementById(`vol-${a.key}`);
+          chgCell.textContent = `${(isFinite(chg)? chg : 0).toFixed(2)}%`;
+          chgCell.className = 'num ' + (chg >= 0 ? 'chg-pos' : 'chg-neg');
+          if (isFinite(vol)) volCell.textContent = `$${nfi0.format(vol)}`;
+        }));
+        statsStatusEl.classList.remove('errdot');
+        statsStatusEl.classList.add('okdot');
+        setLastUpdated('stats/binance');
+      } catch (e) {
+        statsStatusEl.classList.remove('okdot');
+        statsStatusEl.classList.add('errdot');
+      }
+    }
+
+    async function fetchRSIAll() {
+      try {
+        await Promise.all(ASSETS.filter(a => a.binance).map(async (a) => {
+          const [r4h, r1d] = await Promise.all([
+            fetchKlinesAndRSI(a.binance, '4h'),
+            fetchKlinesAndRSI(a.binance, '1d'),
+          ]);
+          renderRSI(a.key, '4h', r4h);
+          renderRSI(a.key, '1d', r1d);
+        }));
+        rsiStatusEl.classList.remove('errdot');
+        rsiStatusEl.classList.add('okdot');
+        setLastUpdated('RSI');
+      } catch (e) {
+        rsiStatusEl.classList.remove('okdot');
+        rsiStatusEl.classList.add('errdot');
+      }
+    }
+
+    async function fetchKlinesAndRSI(pair, interval) {
+      const url = `https://api.binance.com/api/v3/klines?symbol=${pair}&interval=${interval}&limit=${KLINE_LIMIT}`;
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('klines http ' + r.status);
+      const data = await r.json();
+      const closes = data.map(row => parseFloat(row[4]));
+      return computeRSI(closes, RSI_LENGTH);
+    }
+
+    function renderRSI(key, tf, rsi) {
+      const id = tf === '4h' ? `rsi4h-${key}` : `rsi1d-${key}`;
+      const cell = document.getElementById(id);
+      const val = (rsi == null || Number.isNaN(rsi)) ? '—' : rsi.toFixed(2);
+      cell.className = 'num rsi';
+      const { cls } = classifyRSI(rsi);
+      cell.className = `num rsi ${cls}`.trim();
+      cell.textContent = val;
+    }
+
+    // ====== Price via WebSocket (Binance) + REST fallback ======
+    function startWS() {
+      const streams = ASSETS.filter(a => a.binance).map(a => `${a.binance.toLowerCase()}@trade`).join('/');
+      if (!streams) return;
+      const url = `wss://stream.binance.com:9443/stream?streams=${streams}`;
+      try { if (state.ws) state.ws.close(); } catch {}
+      state.ws = new WebSocket(url);
+      state.ws.onopen = () => { state.wsConnected = true; };
+      state.ws.onclose = () => { state.wsConnected = false; setTimeout(startWS, 1500); };
+      state.ws.onerror = () => { state.wsConnected = false; };
+      state.ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          const s = msg?.data?.s; // symbol
+          const p = parseFloat(msg?.data?.p); // price
+          if (!s || !isFinite(p)) return;
+          const asset = ASSETS.find(a => a.binance === s);
+          if (!asset) return;
+          const cell = document.getElementById(`price-${asset.key}`);
+          if (!cell) return;
+          const prev = state.lastPrices[asset.key];
+          cell.textContent = `$${nf2.format(p)}`;
+          if (prev != null && prev !== p) priceFlash(cell);
+          state.lastPrices[asset.key] = p;
+        } catch {}
+      };
+    }
+
+    async function fetchPricesRESTFallback() {
+      const symList = ASSETS.filter(a => a.binance).map(a => a.binance);
+      if (!symList.length) return;
+      const param = encodeURIComponent(JSON.stringify(symList));
+      const url = `https://api.binance.com/api/v3/ticker/price?symbols=${param}`;
+      try {
+        const r = await fetch(url, { cache: 'no-store' });
+        const arr = await r.json();
+        for (const obj of arr) {
+          const asset = ASSETS.find(a => a.binance === obj.symbol);
+          if (!asset) continue;
+          const price = parseFloat(obj.price);
+          const cell = document.getElementById(`price-${asset.key}`);
+          const prev = state.lastPrices[asset.key];
+          cell.textContent = `$${nf2.format(price)}`;
+          if (prev != null && prev !== price) priceFlash(cell);
+          state.lastPrices[asset.key] = price;
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    // ====== Visitor counter (CountAPI fallback to localStorage) ======
+    async function bumpVisitorCount() {
+      const namespace = 'crypto-rsi-monitor';
+      const key = 'visits';
+      const url = `https://api.countapi.xyz/hit/${namespace}/${key}`;
+      try {
+        const r = await fetch(url);
+        const j = await r.json();
+        if (j && typeof j.value === 'number') {
+          visitorsEl.textContent = `Visitors: ${j.value.toLocaleString()}`;
+          localStorage.setItem('visitors_fallback', j.value);
+          return;
+        }
+      } catch (e) {
+        // continue to fallback
+      }
+      // fallback: localStorage increment per browser (not global)
+      const prev = parseInt(localStorage.getItem('visitors_fallback') || '0', 10) || 0;
+      const next = prev + 1;
+      localStorage.setItem('visitors_fallback', next);
+      visitorsEl.textContent = `Visitors: ${next.toLocaleString()} (local)`;
+    }
+
+    // ====== Timers ======
+    function startCountdowns() {
+      state.nextPriceTick = Date.now() + PRICE_REFRESH_MS;
+      state.nextStatsTick = Date.now() + STATS_REFRESH_MS;
+      state.nextRSITick = Date.now() + RSI_REFRESH_MS;
+      setInterval(() => {
+        const now = Date.now();
+        priceTimerEl.textContent = Math.max(0, Math.round((state.nextPriceTick - now)/1000)) + 's';
+        statsTimerEl.textContent = Math.max(0, Math.round((state.nextStatsTick - now)/1000)) + 's';
+        rsiTimerEl.textContent = Math.max(0, Math.round((state.nextRSITick - now)/1000)) + 's';
+      }, 1000);
+    }
+
+    // align RSI to the next full minute for cleaner sync
+    function scheduleAlignedRSI() {
+      const now = new Date();
+      const msToNextMinute = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
+      setTimeout(() => { fetchRSIAll(); }, Math.max(0, msToNextMinute + 200));
+    }
+
+    // ====== App start ======
+    async function start() {
+      buildUI();
+      bumpVisitorCount();
+      await fetchGlobalCapRow();
+      await fetchMarketCapsAndStatsCG();
+      await fetch24hStatsAndVolumesBinance();
+      await fetchRSIAll();
+      startWS();
+      startCountdowns();
+      scheduleAlignedRSI();
+
+      setInterval(() => { fetchGlobalCapRow(); fetchMarketCapsAndStatsCG(); state.nextStatsTick = Date.now() + STATS_REFRESH_MS; }, STATS_REFRESH_MS);
+      setInterval(() => { fetch24hStatsAndVolumesBinance(); state.nextStatsTick = Date.now() + STATS_REFRESH_MS; }, STATS_REFRESH_MS);
+      setInterval(() => { if (!state.wsConnected) { fetchPricesRESTFallback(); } state.nextPriceTick = Date.now() + PRICE_REFRESH_MS; }, PRICE_REFRESH_MS);
+
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { fetchPricesRESTFallback(); fetchRSIAll(); } });
+    }
+
+    start();
+  </script>
+</body>
+</html>
